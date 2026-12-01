@@ -1,0 +1,101 @@
+/**
+ * Adversarial Security Rules Test Suite for BIN ADAM DATA
+ * Covers the Dirty Dozen payloads defined in security_spec.md
+ */
+
+export const DIRTY_DOZEN_PAYLOADS = [
+  {
+    name: '01. Self-Admin Escalation on User Registration',
+    path: 'users/attackerUid',
+    operation: 'create',
+    auth: { uid: 'attackerUid', email: 'attacker@example.com', email_verified: true },
+    payload: { uid: 'attackerUid', role: 'admin', walletBalance: 0 },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    name: '02. Initial Wallet Balance Injection',
+    path: 'users/attackerUid',
+    operation: 'create',
+    auth: { uid: 'attackerUid', email: 'attacker@example.com', email_verified: true },
+    payload: { uid: 'attackerUid', role: 'user', walletBalance: 500000 },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    name: '03. Direct Customer Wallet Credit',
+    path: 'users/userA',
+    operation: 'update',
+    auth: { uid: 'userA', email: 'usera@example.com', email_verified: true },
+    payload: { walletBalance: 10000, totalFunded: 10000 },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    name: '04. Direct Success Wallet Funding Transaction by Customer',
+    path: 'transactions/tx_direct_fund',
+    operation: 'create',
+    auth: { uid: 'userA', email: 'usera@example.com', email_verified: true },
+    payload: { id: 'tx_direct_fund', userId: 'userA', type: 'wallet_funding', status: 'success', amount: 5000 },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    name: '05. Duplicate Payment Reference Overwrite',
+    path: 'paymentReferences/FND-261122-ABC123',
+    operation: 'update',
+    auth: { uid: 'userA', email: 'usera@example.com', email_verified: true },
+    payload: { amount: 99999 },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    name: '06. Negative Wallet Balance Update',
+    path: 'users/userA',
+    operation: 'update',
+    auth: { uid: 'userA', email: 'usera@example.com', email_verified: true },
+    payload: { walletBalance: -1500 },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    name: '07. Transaction Owner Spoofing',
+    path: 'transactions/tx_spoof_1',
+    operation: 'create',
+    auth: { uid: 'userA', email: 'usera@example.com', email_verified: true },
+    payload: { id: 'tx_spoof_1', userId: 'userB', amount: 1000, type: 'data', status: 'success' },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    name: '08. Double-Credit Replay on Completed Transaction',
+    path: 'transactions/tx_completed_1',
+    operation: 'update',
+    auth: { uid: 'adminUid', email: 'usmndam8042@gmail.com', email_verified: true },
+    payload: { status: 'success', newBalance: 99999 },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    name: '09. Financial Ledger & Audit Deletion',
+    path: 'adminAuditLogs/aud_1',
+    operation: 'delete',
+    auth: { uid: 'adminUid', email: 'usmndam8042@gmail.com', email_verified: true },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    name: '10. Unaudited Admin Wallet Adjustment (Missing lastAuditId / adminAuditLogs)',
+    path: 'users/userA',
+    operation: 'update',
+    auth: { uid: 'adminUid', email: 'usmndam8042@gmail.com', email_verified: true },
+    payload: { walletBalance: 50000 },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    name: '11. Backdated Timestamp Forgery',
+    path: 'transactions/tx_backdate_1',
+    operation: 'create',
+    auth: { uid: 'userA', email: 'usera@example.com', email_verified: true },
+    payload: { id: 'tx_backdate_1', userId: 'userA', createdAt: '2020-01-01T00:00:00Z' },
+    expected: 'PERMISSION_DENIED',
+  },
+  {
+    name: '12. Unverified Admin Email Spoof Attack',
+    path: 'users',
+    operation: 'list',
+    auth: { uid: 'spoofUid', email: 'usmndam8042@gmail.com', email_verified: false },
+    expected: 'PERMISSION_DENIED',
+  },
+];

@@ -1,0 +1,640 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net: Default-deny all unmatched paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Core Primitives & Identity Helpers
+    // -------------------------------------------------------------------------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerified() && request.auth.token.email == 'usmndam8042@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() || (isVerified() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+    }
+
+    function isNonNegativeNumber(val) {
+      return (val is int || val is float) && val >= 0;
+    }
+
+    function isPositiveNumber(val) {
+      return (val is int || val is float) && val > 0;
+    }
+
+    function isFiniteNumber(val) {
+      return val is int || val is float;
+    }
+
+    function approxEqual(a, b) {
+      return (a - b) < 0.01 && (a - b) > -0.01;
+    }
+
+    // -------------------------------------------------------------------------
+    // Schema Validation Blueprints (Anti-Update-Gap)
+    // -------------------------------------------------------------------------
+    function isValidUser(data) {
+      return data.keys().hasAll([
+          'uid', 'fullName', 'email', 'phone',
+          'walletBalance', 'totalFunded', 'totalSpent',
+          'role', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'fullName', 'email', 'phone',
+          'walletBalance', 'totalFunded', 'totalSpent',
+          'role', 'status', 'createdAt', 'updatedAt', 'lastAuditId'
+        ]) &&
+        isValidId(data.uid) &&
+        data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 100 &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 150 &&
+        data.phone is string && data.phone.size() <= 20 &&
+        isNonNegativeNumber(data.walletBalance) &&
+        isNonNegativeNumber(data.totalFunded) &&
+        isNonNegativeNumber(data.totalSpent) &&
+        data.role in ['user', 'admin'] &&
+        data.status in ['active', 'suspended'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp &&
+        (!('lastAuditId' in data.keys()) || isValidId(data.lastAuditId));
+    }
+
+    function isValidTransaction(data) {
+      return data.keys().hasAll([
+          'id', 'userId', 'userEmail', 'userName', 'type',
+          'provider', 'planName', 'recipient', 'amount',
+          'previousBalance', 'newBalance', 'reference',
+          'token', 'status', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'userId', 'userEmail', 'userName', 'type',
+          'provider', 'planName', 'recipient', 'amount',
+          'previousBalance', 'newBalance', 'reference',
+          'token', 'status', 'isSandbox', 'createdAt'
+        ]) &&
+        isValidId(data.id) &&
+        isValidId(data.userId) &&
+        data.userEmail is string && data.userEmail.size() >= 3 && data.userEmail.size() <= 150 &&
+        data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 100 &&
+        data.type in ['wallet_funding', 'data', 'airtime', 'electricity', 'cable'] &&
+        data.provider is string && data.provider.size() >= 1 && data.provider.size() <= 60 &&
+        data.planName is string && data.planName.size() >= 1 && data.planName.size() <= 120 &&
+        data.recipient is string && data.recipient.size() >= 1 && data.recipient.size() <= 80 &&
+        isPositiveNumber(data.amount) &&
+        isNonNegativeNumber(data.previousBalance) &&
+        isNonNegativeNumber(data.newBalance) &&
+        data.reference is string && data.reference.size() >= 4 && data.reference.size() <= 64 &&
+        data.reference.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.token is string && data.token.size() <= 80 &&
+        data.status in ['success', 'pending', 'failed', 'cancelled'] &&
+        (!('isSandbox' in data.keys()) || data.isSandbox is bool) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidPaymentReference(data) {
+      return data.keys().hasAll([
+          'reference', 'userId', 'transactionId', 'gateway', 'amount', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'reference', 'userId', 'transactionId', 'gateway', 'amount', 'createdAt'
+        ]) &&
+        data.reference is string && data.reference.size() >= 4 && data.reference.size() <= 64 &&
+        data.reference.matches('^[a-zA-Z0-9_\\-]+$') &&
+        isValidId(data.userId) &&
+        isValidId(data.transactionId) &&
+        data.gateway in ['Paystack', 'Monnify', 'Bank Transfer'] &&
+        isPositiveNumber(data.amount) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidProcessedCredit(data) {
+      return data.keys().hasAll([
+          'reference', 'userId', 'transactionId', 'gateway', 'amount', 'currency', 'processedBy', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'reference', 'userId', 'transactionId', 'gateway', 'amount', 'currency', 'processedBy', 'createdAt'
+        ]) &&
+        data.reference is string && data.reference.size() >= 4 && data.reference.size() <= 64 &&
+        data.reference.matches('^[a-zA-Z0-9_\\-]+$') &&
+        isValidId(data.userId) &&
+        isValidId(data.transactionId) &&
+        data.gateway in ['Paystack', 'Monnify', 'Bank Transfer'] &&
+        isPositiveNumber(data.amount) &&
+        data.currency == 'NGN' &&
+        data.processedBy is string && data.processedBy.size() >= 1 && data.processedBy.size() <= 150 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidWebhookEvent(data) {
+      return data.keys().hasAll([
+          'reference', 'userId', 'transactionId', 'gateway', 'event',
+          'gatewayStatus', 'processingStatus', 'amount', 'currency',
+          'paystackTransactionId', 'signatureVerified', 'apiVerified',
+          'verifiedBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'reference', 'userId', 'transactionId', 'gateway', 'event',
+          'gatewayStatus', 'processingStatus', 'amount', 'currency',
+          'paystackTransactionId', 'signatureVerified', 'apiVerified',
+          'verifiedBy', 'createdAt', 'updatedAt'
+        ]) &&
+        data.reference is string && data.reference.size() >= 4 && data.reference.size() <= 64 &&
+        data.reference.matches('^[a-zA-Z0-9_\\-]+$') &&
+        isValidId(data.userId) &&
+        isValidId(data.transactionId) &&
+        data.gateway == 'Paystack' &&
+        data.event is string && data.event.size() >= 1 && data.event.size() <= 64 &&
+        data.gatewayStatus in ['success', 'failed', 'abandoned', 'pending'] &&
+        data.processingStatus in ['verified', 'credited', 'ignored', 'rejected'] &&
+        isPositiveNumber(data.amount) &&
+        data.currency == 'NGN' &&
+        data.paystackTransactionId is string && data.paystackTransactionId.size() <= 64 &&
+        data.signatureVerified is bool &&
+        data.apiVerified is bool &&
+        data.verifiedBy is string && data.verifiedBy.size() >= 1 && data.verifiedBy.size() <= 150 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAdminAuditLog(data) {
+      return data.keys().hasAll([
+          'id', 'action', 'targetUserId', 'targetUserEmail',
+          'adminUid', 'adminEmail', 'previousBalance', 'newBalance', 'delta',
+          'previousRole', 'newRole', 'previousStatus', 'newStatus',
+          'reason', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'action', 'targetUserId', 'targetUserEmail',
+          'adminUid', 'adminEmail', 'previousBalance', 'newBalance', 'delta',
+          'previousRole', 'newRole', 'previousStatus', 'newStatus',
+          'reason', 'createdAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.action in ['wallet_adjustment', 'role_change', 'status_change', 'account_update', 'funding_decline'] &&
+        isValidId(data.targetUserId) &&
+        data.targetUserEmail is string && data.targetUserEmail.size() >= 3 && data.targetUserEmail.size() <= 150 &&
+        isValidId(data.adminUid) &&
+        data.adminEmail is string && data.adminEmail.size() >= 3 && data.adminEmail.size() <= 150 &&
+        isNonNegativeNumber(data.previousBalance) &&
+        isNonNegativeNumber(data.newBalance) &&
+        isFiniteNumber(data.delta) &&
+        data.previousRole in ['user', 'admin'] &&
+        data.newRole in ['user', 'admin'] &&
+        data.previousStatus in ['active', 'suspended'] &&
+        data.newStatus in ['active', 'suspended'] &&
+        data.reason is string && data.reason.size() >= 3 && data.reason.size() <= 200 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidServicePlan(data) {
+      return data.keys().hasAll([
+          'id', 'category', 'provider', 'planType',
+          'name', 'price', 'validity', 'active', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'category', 'provider', 'planType',
+          'name', 'price', 'validity', 'active', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.category in ['data', 'cable', 'electricity'] &&
+        data.provider is string && data.provider.size() >= 1 && data.provider.size() <= 40 &&
+        data.planType is string && data.planType.size() >= 1 && data.planType.size() <= 40 &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 100 &&
+        isPositiveNumber(data.price) &&
+        data.validity is string && data.validity.size() >= 1 && data.validity.size() <= 40 &&
+        data.active is bool &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAdminRecord(data) {
+      return data.keys().hasAll(['uid', 'email', 'grantedBy', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'grantedBy', 'createdAt']) &&
+        isValidId(data.uid) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 150 &&
+        data.grantedBy is string && data.grantedBy.size() >= 1 && data.grantedBy.size() <= 150 &&
+        data.createdAt is timestamp;
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection: /users/{userId}
+    // -------------------------------------------------------------------------
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isVerified() &&
+        isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUser(incoming()) &&
+        !('lastAuditId' in incoming().keys()) &&
+        incoming().uid == request.auth.uid &&
+        (incoming().role == 'user' || (isBootstrappedAdmin() && incoming().role == 'admin')) &&
+        incoming().status == 'active' &&
+        incoming().walletBalance == 0 &&
+        incoming().totalFunded == 0 &&
+        incoming().totalSpent == 0 &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      // Customers can NEVER increase walletBalance or totalFunded.
+      // Admin deposit credits require exact totalFunded sync; manual admin adjustments require an immutable adminAuditLogs entry.
+      allow update: if isVerified() &&
+        isValidId(userId) &&
+        isValidUser(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          (
+            (isAdmin() || isOwner(userId)) &&
+            incoming().totalFunded > existing().totalFunded &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['walletBalance', 'totalFunded', 'updatedAt']) &&
+            approxEqual(
+              incoming().walletBalance - existing().walletBalance,
+              incoming().totalFunded - existing().totalFunded
+            )
+          ) ||
+          (
+            isAdmin() &&
+            incoming().totalFunded == existing().totalFunded &&
+            incoming().totalSpent == existing().totalSpent &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'fullName', 'phone', 'walletBalance', 'role', 'status', 'updatedAt', 'lastAuditId'
+            ]) &&
+            'lastAuditId' in incoming().keys() &&
+            'lastAuditId' in incoming().diff(existing()).affectedKeys() &&
+            isValidId(incoming().lastAuditId) &&
+            !exists(/databases/$(database)/documents/adminAuditLogs/$(incoming().lastAuditId)) &&
+            existsAfter(/databases/$(database)/documents/adminAuditLogs/$(incoming().lastAuditId)) &&
+            getAfter(/databases/$(database)/documents/adminAuditLogs/$(incoming().lastAuditId)).data.targetUserId == userId &&
+            getAfter(/databases/$(database)/documents/adminAuditLogs/$(incoming().lastAuditId)).data.adminUid == request.auth.uid &&
+            approxEqual(
+              getAfter(/databases/$(database)/documents/adminAuditLogs/$(incoming().lastAuditId)).data.previousBalance,
+              existing().walletBalance
+            ) &&
+            approxEqual(
+              getAfter(/databases/$(database)/documents/adminAuditLogs/$(incoming().lastAuditId)).data.newBalance,
+              incoming().walletBalance
+            )
+          ) ||
+          (
+            isOwner(userId) &&
+            existing().status == 'active' &&
+            incoming().role == existing().role &&
+            incoming().status == existing().status &&
+            incoming().totalFunded == existing().totalFunded &&
+            (
+              incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'phone', 'updatedAt']) ||
+              (
+                incoming().diff(existing()).affectedKeys().hasOnly(['walletBalance', 'totalSpent', 'updatedAt']) &&
+                incoming().walletBalance < existing().walletBalance &&
+                incoming().walletBalance >= 0 &&
+                incoming().totalSpent > existing().totalSpent &&
+                approxEqual(
+                  existing().walletBalance - incoming().walletBalance,
+                  incoming().totalSpent - existing().totalSpent
+                )
+              )
+            )
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection: /transactions/{transactionId}
+    // -------------------------------------------------------------------------
+    match /transactions/{transactionId} {
+      allow get: if isSignedIn() && isValidId(transactionId) && (isAdmin() || resource == null || existing().userId == request.auth.uid);
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+
+      // Customers can NEVER create a completed wallet_funding transaction.
+      // All funding requests start as 'pending' with an immutable paymentReference lock.
+      allow create: if isVerified() &&
+        isValidId(transactionId) &&
+        isValidTransaction(incoming()) &&
+        incoming().id == transactionId &&
+        incoming().userId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'active' &&
+        (
+          (
+            incoming().type == 'wallet_funding' &&
+            incoming().status == 'pending' &&
+            (!('isSandbox' in incoming().keys()) || incoming().isSandbox == false) &&
+            approxEqual(incoming().newBalance, incoming().previousBalance) &&
+            !exists(/databases/$(database)/documents/paymentReferences/$(incoming().reference)) &&
+            existsAfter(/databases/$(database)/documents/paymentReferences/$(incoming().reference)) &&
+            getAfter(/databases/$(database)/documents/paymentReferences/$(incoming().reference)).data.transactionId == transactionId &&
+            getAfter(/databases/$(database)/documents/paymentReferences/$(incoming().reference)).data.userId == request.auth.uid &&
+            approxEqual(getAfter(/databases/$(database)/documents/paymentReferences/$(incoming().reference)).data.amount, incoming().amount)
+          ) ||
+          (
+            incoming().type in ['data', 'airtime', 'electricity', 'cable'] &&
+            incoming().status == 'success' &&
+            (!('isSandbox' in incoming().keys()) || incoming().isSandbox == false) &&
+            incoming().previousBalance >= incoming().amount &&
+            approxEqual(get(/databases/$(database)/documents/users/$(request.auth.uid)).data.walletBalance, incoming().previousBalance) &&
+            approxEqual(incoming().newBalance, incoming().previousBalance - incoming().amount) &&
+            approxEqual(getAfter(/databases/$(database)/documents/users/$(request.auth.uid)).data.walletBalance, incoming().newBalance)
+          ) ||
+          (
+            incoming().type in ['data', 'airtime', 'electricity', 'cable'] &&
+            incoming().status in ['success', 'failed'] &&
+            'isSandbox' in incoming().keys() &&
+            incoming().isSandbox == true &&
+            incoming().reference.matches('^SBX_[a-zA-Z0-9_\\-]+$') &&
+            approxEqual(get(/databases/$(database)/documents/users/$(request.auth.uid)).data.walletBalance, incoming().previousBalance) &&
+            approxEqual(incoming().newBalance, incoming().previousBalance)
+          )
+        );
+
+      allow update: if isVerified() &&
+        isValidId(transactionId) &&
+        isValidTransaction(incoming()) &&
+        existing().status in ['pending', 'cancelled', 'failed'] &&
+        incoming().id == existing().id &&
+        incoming().userId == existing().userId &&
+        incoming().userEmail == existing().userEmail &&
+        incoming().userName == existing().userName &&
+        incoming().type == existing().type &&
+        incoming().provider == existing().provider &&
+        incoming().recipient == existing().recipient &&
+        approxEqual(incoming().amount, existing().amount) &&
+        incoming().reference == existing().reference &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().status in ['success', 'failed', 'cancelled'] &&
+        (
+          (
+            (isAdmin() || existing().userId == request.auth.uid) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'previousBalance', 'newBalance', 'planName', 'token']) &&
+            (
+              incoming().status != 'success' ||
+              existing().type != 'wallet_funding' ||
+              (
+                !exists(/databases/$(database)/documents/processedCredits/$(existing().reference)) &&
+                existsAfter(/databases/$(database)/documents/processedCredits/$(existing().reference)) &&
+                exists(/databases/$(database)/documents/paymentReferences/$(existing().reference)) &&
+                get(/databases/$(database)/documents/paymentReferences/$(existing().reference)).data.transactionId == transactionId &&
+                getAfter(/databases/$(database)/documents/processedCredits/$(existing().reference)).data.transactionId == transactionId &&
+                getAfter(/databases/$(database)/documents/processedCredits/$(existing().reference)).data.userId == existing().userId &&
+                approxEqual(getAfter(/databases/$(database)/documents/processedCredits/$(existing().reference)).data.amount, existing().amount) &&
+                approxEqual(incoming().previousBalance, get(/databases/$(database)/documents/users/$(existing().userId)).data.walletBalance) &&
+                approxEqual(incoming().newBalance, incoming().previousBalance + existing().amount) &&
+                approxEqual(getAfter(/databases/$(database)/documents/users/$(existing().userId)).data.walletBalance, incoming().newBalance) &&
+                approxEqual(
+                  getAfter(/databases/$(database)/documents/users/$(existing().userId)).data.totalFunded,
+                  get(/databases/$(database)/documents/users/$(existing().userId)).data.totalFunded + existing().amount
+                )
+              )
+            )
+          ) ||
+          (
+            (existing().userId == request.auth.uid || isAdmin()) &&
+            incoming().status in ['failed', 'cancelled'] &&
+            approxEqual(incoming().previousBalance, existing().previousBalance) &&
+            approxEqual(incoming().newBalance, existing().newBalance) &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status'])
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection: /paymentReferences/{referenceId} (Idempotency Lock)
+    // -------------------------------------------------------------------------
+    match /paymentReferences/{referenceId} {
+      allow get: if isVerified() && isValidId(referenceId) && (isAdmin() || (resource != null && existing().userId == request.auth.uid));
+      allow list: if isVerified() && (resource.data.userId == request.auth.uid || isAdmin());
+
+      allow create: if isVerified() &&
+        isValidId(referenceId) &&
+        isValidPaymentReference(incoming()) &&
+        incoming().reference == referenceId &&
+        incoming().userId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        !exists(/databases/$(database)/documents/transactions/$(incoming().transactionId)) &&
+        existsAfter(/databases/$(database)/documents/transactions/$(incoming().transactionId)) &&
+        getAfter(/databases/$(database)/documents/transactions/$(incoming().transactionId)).data.id == incoming().transactionId &&
+        getAfter(/databases/$(database)/documents/transactions/$(incoming().transactionId)).data.userId == request.auth.uid &&
+        getAfter(/databases/$(database)/documents/transactions/$(incoming().transactionId)).data.reference == referenceId &&
+        getAfter(/databases/$(database)/documents/transactions/$(incoming().transactionId)).data.type == 'wallet_funding' &&
+        getAfter(/databases/$(database)/documents/transactions/$(incoming().transactionId)).data.status == 'pending' &&
+        approxEqual(getAfter(/databases/$(database)/documents/transactions/$(incoming().transactionId)).data.amount, incoming().amount);
+
+      allow update, delete: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection: /processedCredits/{referenceId} (Single-Credit Lock)
+    // -------------------------------------------------------------------------
+    match /processedCredits/{referenceId} {
+      allow get: if isSignedIn() && isValidId(referenceId) && (isAdmin() || resource == null || existing().userId == request.auth.uid);
+      allow list: if isAdmin();
+
+      allow create: if (isAdmin() || (isVerified() && incoming().userId == request.auth.uid)) &&
+        isValidId(referenceId) &&
+        isValidProcessedCredit(incoming()) &&
+        incoming().reference == referenceId &&
+        incoming().createdAt == request.time &&
+        exists(/databases/$(database)/documents/paymentReferences/$(referenceId)) &&
+        get(/databases/$(database)/documents/paymentReferences/$(referenceId)).data.userId == incoming().userId &&
+        get(/databases/$(database)/documents/paymentReferences/$(referenceId)).data.transactionId == incoming().transactionId &&
+        approxEqual(get(/databases/$(database)/documents/paymentReferences/$(referenceId)).data.amount, incoming().amount) &&
+        exists(/databases/$(database)/documents/transactions/$(incoming().transactionId)) &&
+        get(/databases/$(database)/documents/transactions/$(incoming().transactionId)).data.type == 'wallet_funding' &&
+        get(/databases/$(database)/documents/transactions/$(incoming().transactionId)).data.status in ['pending', 'cancelled', 'failed'] &&
+        get(/databases/$(database)/documents/transactions/$(incoming().transactionId)).data.userId == incoming().userId &&
+        get(/databases/$(database)/documents/transactions/$(incoming().transactionId)).data.reference == referenceId &&
+        approxEqual(get(/databases/$(database)/documents/transactions/$(incoming().transactionId)).data.amount, incoming().amount) &&
+        getAfter(/databases/$(database)/documents/transactions/$(incoming().transactionId)).data.status == 'success' &&
+        approxEqual(
+          getAfter(/databases/$(database)/documents/users/$(incoming().userId)).data.walletBalance,
+          get(/databases/$(database)/documents/users/$(incoming().userId)).data.walletBalance + incoming().amount
+        ) &&
+        approxEqual(
+          getAfter(/databases/$(database)/documents/users/$(incoming().userId)).data.totalFunded,
+          get(/databases/$(database)/documents/users/$(incoming().userId)).data.totalFunded + incoming().amount
+        );
+
+      allow update, delete: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection: /webhookEvents/{referenceId} (Persistent Webhook & Verify State)
+    // -------------------------------------------------------------------------
+    match /webhookEvents/{referenceId} {
+      allow get: if isSignedIn() && isValidId(referenceId) && (isAdmin() || resource == null || existing().userId == request.auth.uid);
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+
+      allow create: if isVerified() &&
+        isValidId(referenceId) &&
+        isValidWebhookEvent(incoming()) &&
+        incoming().reference == referenceId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (isAdmin() || incoming().userId == request.auth.uid) &&
+        exists(/databases/$(database)/documents/paymentReferences/$(referenceId)) &&
+        get(/databases/$(database)/documents/paymentReferences/$(referenceId)).data.userId == incoming().userId &&
+        get(/databases/$(database)/documents/paymentReferences/$(referenceId)).data.transactionId == incoming().transactionId &&
+        approxEqual(get(/databases/$(database)/documents/paymentReferences/$(referenceId)).data.amount, incoming().amount) &&
+        (
+          incoming().processingStatus != 'credited' ||
+          (
+            isAdmin() &&
+            (
+              exists(/databases/$(database)/documents/processedCredits/$(referenceId)) ||
+              existsAfter(/databases/$(database)/documents/processedCredits/$(referenceId))
+            )
+          )
+        );
+
+      allow update: if isVerified() &&
+        isValidId(referenceId) &&
+        isValidWebhookEvent(incoming()) &&
+        (isAdmin() || existing().userId == request.auth.uid) &&
+        existing().processingStatus != 'credited' &&
+        incoming().reference == existing().reference &&
+        incoming().userId == existing().userId &&
+        incoming().transactionId == existing().transactionId &&
+        incoming().gateway == existing().gateway &&
+        approxEqual(incoming().amount, existing().amount) &&
+        incoming().currency == existing().currency &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'event', 'gatewayStatus', 'processingStatus', 'paystackTransactionId',
+          'signatureVerified', 'apiVerified', 'verifiedBy', 'updatedAt'
+        ]) &&
+        (
+          incoming().processingStatus != 'credited' ||
+          (
+            isAdmin() &&
+            (
+              exists(/databases/$(database)/documents/processedCredits/$(referenceId)) ||
+              existsAfter(/databases/$(database)/documents/processedCredits/$(referenceId))
+            )
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection: /adminAuditLogs/{auditId} (Immutable Admin Audit Trail)
+    // -------------------------------------------------------------------------
+    match /adminAuditLogs/{auditId} {
+      allow get: if isAdmin() && isValidId(auditId);
+      allow list: if isAdmin();
+
+      allow create: if isAdmin() &&
+        isValidId(auditId) &&
+        isValidAdminAuditLog(incoming()) &&
+        incoming().id == auditId &&
+        incoming().adminUid == request.auth.uid &&
+        incoming().adminEmail == request.auth.token.email &&
+        incoming().createdAt == request.time &&
+        exists(/databases/$(database)/documents/users/$(incoming().targetUserId)) &&
+        approxEqual(
+          incoming().previousBalance,
+          get(/databases/$(database)/documents/users/$(incoming().targetUserId)).data.walletBalance
+        ) &&
+        approxEqual(incoming().delta, incoming().newBalance - incoming().previousBalance) &&
+        (
+          (
+            incoming().action != 'funding_decline' &&
+            existsAfter(/databases/$(database)/documents/users/$(incoming().targetUserId)) &&
+            approxEqual(
+              incoming().newBalance,
+              getAfter(/databases/$(database)/documents/users/$(incoming().targetUserId)).data.walletBalance
+            ) &&
+            getAfter(/databases/$(database)/documents/users/$(incoming().targetUserId)).data.lastAuditId == auditId
+          ) ||
+          (
+            incoming().action == 'funding_decline' &&
+            approxEqual(incoming().newBalance, incoming().previousBalance) &&
+            approxEqual(incoming().delta, 0)
+          )
+        );
+
+      allow update, delete: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection: /services/{serviceId}
+    // -------------------------------------------------------------------------
+    match /services/{serviceId} {
+      allow get: if isSignedIn() && isValidId(serviceId);
+      allow list: if isSignedIn();
+
+      allow create: if isAdmin() &&
+        isValidId(serviceId) &&
+        isValidServicePlan(incoming()) &&
+        incoming().id == serviceId &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isAdmin() &&
+        isValidId(serviceId) &&
+        isValidServicePlan(incoming()) &&
+        incoming().id == existing().id &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'category', 'provider', 'planType', 'name', 'price', 'validity', 'active', 'updatedAt'
+        ]);
+
+      allow delete: if isAdmin() && isValidId(serviceId);
+    }
+
+    // -------------------------------------------------------------------------
+    // Collection: /admins/{adminId}
+    // -------------------------------------------------------------------------
+    match /admins/{adminId} {
+      allow get: if isSignedIn() && isValidId(adminId) && (isOwner(adminId) || isAdmin());
+      allow list: if isAdmin();
+
+      allow create: if isAdmin() &&
+        isValidId(adminId) &&
+        isValidAdminRecord(incoming()) &&
+        incoming().uid == adminId &&
+        incoming().createdAt == request.time;
+
+      allow update: if isAdmin() &&
+        isValidId(adminId) &&
+        isValidAdminRecord(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt;
+
+      allow delete: if isAdmin() && isValidId(adminId) && adminId != request.auth.uid;
+    }
+  }
+}

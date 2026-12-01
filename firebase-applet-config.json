@@ -1,0 +1,12 @@
+{
+  "projectId": "bin-adam-data",
+  "appId": "1:383432355672:web:d3d5b91e5e74f918547f2d",
+  "apiKey": "AIzaSyCAJ6khNgYEgt6pyGqzX1dTeo7WSlJSHsE",
+  "authDomain": "bin-adam-data.firebaseapp.com",
+  "firestoreDatabaseId": "ai-studio-ce6a9b07-3447-4786-8ad1-0496efd28ab5",
+  "storageBucket": "bin-adam-data.firebasestorage.app",
+  "messagingSenderId": "383432355672",
+  "measurementId": "",
+  "oAuthClientId": "383432355672-p6mu23tga1slp615l0rg2aac3eio56h2.apps.googleusercontent.com",
+  "recaptchaSiteKey": ""
+}

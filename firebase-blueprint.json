@@ -1,0 +1,565 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "Registered BIN ADAM DATA customer account, wallet balance, and role metadata.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "fullName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "email": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 150
+        },
+        "phone": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 20
+        },
+        "walletBalance": {
+          "type": "number"
+        },
+        "totalFunded": {
+          "type": "number"
+        },
+        "totalSpent": {
+          "type": "number"
+        },
+        "role": {
+          "type": "string",
+          "enum": ["user", "admin"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "suspended"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "lastAuditId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        }
+      },
+      "required": [
+        "uid",
+        "fullName",
+        "email",
+        "phone",
+        "walletBalance",
+        "totalFunded",
+        "totalSpent",
+        "role",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Transaction": {
+      "title": "Transaction",
+      "description": "Immutable VTU purchase or wallet funding ledger record.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userEmail": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 150
+        },
+        "userName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "type": {
+          "type": "string",
+          "enum": ["wallet_funding", "data", "airtime", "electricity", "cable"]
+        },
+        "provider": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "planName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "recipient": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "amount": {
+          "type": "number"
+        },
+        "previousBalance": {
+          "type": "number"
+        },
+        "newBalance": {
+          "type": "number"
+        },
+        "reference": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "token": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 80
+        },
+        "status": {
+          "type": "string",
+          "enum": ["success", "pending", "failed"]
+        },
+        "isSandbox": {
+          "type": "boolean",
+          "description": "True when recorded by a zero-deduction VTUGATE sandbox mock test."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "userId",
+        "userEmail",
+        "userName",
+        "type",
+        "provider",
+        "planName",
+        "recipient",
+        "amount",
+        "previousBalance",
+        "newBalance",
+        "reference",
+        "token",
+        "status",
+        "createdAt"
+      ]
+    },
+    "PaymentReference": {
+      "title": "PaymentReference",
+      "description": "Immutable idempotency claim preventing duplicate wallet funding references.",
+      "type": "object",
+      "properties": {
+        "reference": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "transactionId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "gateway": {
+          "type": "string",
+          "enum": ["Paystack", "Monnify", "Bank Transfer"]
+        },
+        "amount": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["reference", "userId", "transactionId", "gateway", "amount", "createdAt"]
+    },
+    "ProcessedCredit": {
+      "title": "ProcessedCredit",
+      "description": "Immutable single-use credit lock proving a payment reference has already credited a wallet.",
+      "type": "object",
+      "properties": {
+        "reference": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "transactionId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "gateway": {
+          "type": "string",
+          "enum": ["Paystack", "Monnify", "Bank Transfer"]
+        },
+        "amount": {
+          "type": "number"
+        },
+        "currency": {
+          "type": "string",
+          "enum": ["NGN"]
+        },
+        "processedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 150
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "reference",
+        "userId",
+        "transactionId",
+        "gateway",
+        "amount",
+        "currency",
+        "processedBy",
+        "createdAt"
+      ]
+    },
+    "ServicePlan": {
+      "title": "ServicePlan",
+      "description": "VTU data bundle, cable TV bouquet, or electricity tariff managed by admins.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "category": {
+          "type": "string",
+          "enum": ["data", "cable", "electricity"]
+        },
+        "provider": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "planType": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "price": {
+          "type": "number"
+        },
+        "validity": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "active": {
+          "type": "boolean"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "category",
+        "provider",
+        "planType",
+        "name",
+        "price",
+        "validity",
+        "active",
+        "updatedAt"
+      ]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "RBAC admin marker document allowing promoted administrators.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 150
+        },
+        "grantedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 150
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "grantedBy", "createdAt"]
+    },
+    "WebhookEvent": {
+      "title": "WebhookEvent",
+      "description": "Persistent Paystack webhook and server-verification idempotency record.",
+      "type": "object",
+      "properties": {
+        "reference": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "transactionId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "gateway": {
+          "type": "string",
+          "enum": ["Paystack"]
+        },
+        "event": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "gatewayStatus": {
+          "type": "string",
+          "enum": ["success", "failed", "abandoned", "pending"]
+        },
+        "processingStatus": {
+          "type": "string",
+          "enum": ["verified", "credited", "ignored", "rejected"]
+        },
+        "amount": {
+          "type": "number"
+        },
+        "currency": {
+          "type": "string",
+          "enum": ["NGN"]
+        },
+        "paystackTransactionId": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 64
+        },
+        "signatureVerified": {
+          "type": "boolean"
+        },
+        "apiVerified": {
+          "type": "boolean"
+        },
+        "verifiedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 150
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "reference",
+        "userId",
+        "transactionId",
+        "gateway",
+        "event",
+        "gatewayStatus",
+        "processingStatus",
+        "amount",
+        "currency",
+        "paystackTransactionId",
+        "signatureVerified",
+        "apiVerified",
+        "verifiedBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AdminAuditLog": {
+      "title": "AdminAuditLog",
+      "description": "Immutable audit trail for administrative wallet, role, status, and approval actions.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "action": {
+          "type": "string",
+          "enum": ["wallet_adjustment", "role_change", "status_change", "account_update", "funding_decline"]
+        },
+        "targetUserId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "targetUserEmail": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 150
+        },
+        "adminUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "adminEmail": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 150
+        },
+        "previousBalance": {
+          "type": "number"
+        },
+        "newBalance": {
+          "type": "number"
+        },
+        "delta": {
+          "type": "number"
+        },
+        "previousRole": {
+          "type": "string",
+          "enum": ["user", "admin"]
+        },
+        "newRole": {
+          "type": "string",
+          "enum": ["user", "admin"]
+        },
+        "previousStatus": {
+          "type": "string",
+          "enum": ["active", "suspended"]
+        },
+        "newStatus": {
+          "type": "string",
+          "enum": ["active", "suspended"]
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 200
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "action",
+        "targetUserId",
+        "targetUserEmail",
+        "adminUid",
+        "adminEmail",
+        "previousBalance",
+        "newBalance",
+        "delta",
+        "previousRole",
+        "newRole",
+        "previousStatus",
+        "newStatus",
+        "reason",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/User" },
+      "description": "Customer profile and wallet balance isolated to the owner and admins."
+    },
+    "/transactions/{transactionId}": {
+      "schema": { "$ref": "#/entities/Transaction" },
+      "description": "VTU purchase and wallet funding history."
+    },
+    "/paymentReferences/{referenceId}": {
+      "schema": { "$ref": "#/entities/PaymentReference" },
+      "description": "Immutable payment reference idempotency locks."
+    },
+    "/processedCredits/{referenceId}": {
+      "schema": { "$ref": "#/entities/ProcessedCredit" },
+      "description": "Single-use immutable lock created atomically when a payment reference credits a wallet."
+    },
+    "/webhookEvents/{referenceId}": {
+      "schema": { "$ref": "#/entities/WebhookEvent" },
+      "description": "Persistent Paystack webhook and server-verification records keyed by reference."
+    },
+    "/adminAuditLogs/{auditId}": {
+      "schema": { "$ref": "#/entities/AdminAuditLog" },
+      "description": "Immutable administrative audit logs for wallet adjustments, role/status updates, and declines."
+    },
+    "/services/{serviceId}": {
+      "schema": { "$ref": "#/entities/ServicePlan" },
+      "description": "Catalog of MTN, Airtel, Glo, 9mobile data plans and Cable/Electricity offerings."
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Verified administrator UIDs for role-based access control."
+    }
+  }
+}
