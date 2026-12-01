@@ -1,7 +1,7 @@
 # Security Summary
 
-**Reviewed Files**: 26  
-**Issues Resolved**: 5  
+**Reviewed Files**: 26
+**Issues Resolved**: 5
 
 ### Issues Resolved
 | Area | File | Line | What Was Happening | Impact | Status | How It Was Fixed |
@@ -101,4 +101,3 @@ Replaced `writeBatch(db)` with Firestore `runTransaction(db, ...)` inside `execu
 
 #### Conclusion
 **Fix Verified** - Verified by automated regression test #14 in `tests/duplicate-credit.test.ts`; admins only see `webhookVerified: true` when Paystack API confirms the payment or it is already durably credited.
-

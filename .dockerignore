@@ -1,0 +1,15 @@
+node_modules
+dist
+build
+coverage
+.git
+.aistudio
+.env
+.env.*
+!.env.example
+*.log
+.DS_Store
+tests
+firestore.rules.test.ts
+security_spec.md
+walkthrough.md
